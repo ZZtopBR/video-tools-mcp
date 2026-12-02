@@ -137,10 +137,15 @@ def to_cut_time(plan, t):
 
 def render(plan, output, preview=False):
     """Write the trimmed video. preview=True: 720 px wide and fast, just to hear the rhythm."""
-    expr = "+".join(f"between(t,{a:.4f},{b - 0.001:.4f})" for a, b in plan["keep"])
+    # One trim per kept span, then concat: picture and sound are cut at the same instants.
+    parts, pads = [], []
+    for i, (a, b) in enumerate(plan["keep"]):
+        parts.append(f"[0:v]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{i}];"
+                     f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{i}];")
+        pads.append(f"[v{i}][a{i}]")
     scale = ",scale=720:-2" if preview else ""
-    graph = (f"[0:v]fps={plan['fps']},select='{expr}',setpts=N/{plan['fps']}/TB{scale}[v];"
-             f"[0:a]aselect='{expr}',asetpts=N/SR/TB[a]")
+    graph = ("".join(parts) + "".join(pads) +
+             f"concat=n={len(plan['keep'])}:v=1:a=1[vc][a];[vc]fps={plan['fps']}{scale}[v]")
     script = os.path.join(tempfile.gettempdir(), f"vt_filter_{os.getpid()}.txt")
     with open(script, "w", encoding="utf-8") as f:
         f.write(graph)
