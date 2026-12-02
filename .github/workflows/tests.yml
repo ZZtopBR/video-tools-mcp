@@ -14,4 +14,11 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install .
-      - run: python -m unittest discover -s tests -v
+      - name: tests
+        run: |
+          python -m unittest discover -s tests -v > test.log 2>&1 && status=0 || status=$?
+          cat test.log
+          if [ "$status" != 0 ]; then
+            python -c "import sys; t=open('test.log').read()[-3000:]; print('::error title=unittest::' + t.replace('%','%25').replace('\r','').replace('\n','%0A'))"
+          fi
+          exit $status
