@@ -86,6 +86,27 @@ class FfmpegTest(unittest.TestCase):
         self.assertEqual(lines[0], "# Transcript: talk.mp4")
         self.assertIn("[00:00:00 > 00:00:01] Hello", lines)
         self.assertIn("[00:00:01 > 00:00:03] world", lines)
+        srt = Path(out["srt_path"]).read_text(encoding="utf-8")
+        self.assertTrue(srt.startswith("1\n00:00:00,000 --> 00:00:01,500\nHello\n"))
+        self.assertIn("2\n00:00:01,500 --> 00:00:03,000\nworld", srt)
+
+    def test_cut_silence(self):
+        # 1 s of tone, 1.5 s of silence, 1 s of tone, 0.5 s of silence
+        talk = self.dir / "talk_gaps.mp4"
+        subprocess.run(
+            [s.FFMPEG, "-y", "-v", "error",
+             "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=4",
+             "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t)*(between(t\\,0\\,1)+between(t\\,2.5\\,3.5)):s=48000:d=4",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(talk)],
+            check=True, capture_output=True)
+        out = run(s.vt_cut_silence(s.SilenceIn(video_path=str(talk))))
+        self.assertEqual(out["status"], "ok", out)
+        self.assertGreater(out["removed_s"], 1.0)
+        info = run(s.vt_info(s.InfoIn(video_path=out["output"])))
+        self.assertLess(s._ts2s(info["duration"]), 3)
+        plan = json.loads(Path(out["map"]).read_text(encoding="utf-8"))
+        from video_tools_mcp import silence
+        self.assertLess(silence.to_cut_time(plan, 3.0), 3.0 - 1.0)
 
     def test_rename_moves_video_and_transcript(self):
         self.video.with_suffix(".md").write_text("# Transcript: talk.mp4\n", encoding="utf-8")
@@ -98,9 +119,9 @@ class FfmpegTest(unittest.TestCase):
 
 
 class ToolsTest(unittest.TestCase):
-    def test_five_tools(self):
+    def test_six_tools(self):
         names = sorted(t.name for t in asyncio.run(s.mcp.list_tools()))
-        self.assertEqual(names, ["vt_cut_reel", "vt_info", "vt_list", "vt_rename", "vt_transcribe"])
+        self.assertEqual(names, ["vt_cut_reel", "vt_cut_silence", "vt_info", "vt_list", "vt_rename", "vt_transcribe"])
 
 
 if __name__ == "__main__":

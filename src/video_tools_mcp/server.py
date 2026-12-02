@@ -35,6 +35,17 @@ def _probe(path):
     if r.returncode!=0: raise RuntimeError(f"ffprobe failed: {r.stderr[:300]}")
     return json.loads(r.stdout)
 
+def _srt_time(s):
+    ms=int(round(s*1000)); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); sec,ms=divmod(ms,1000)
+    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+
+def _srt(segments):
+    """SubRip text from Whisper segments: what CapCut (and VectCutAPI add_subtitle) imports."""
+    blocks=[]
+    for i,s in enumerate(segments,1):
+        blocks.append(f"{i}\n{_srt_time(s['start'])} --> {_srt_time(s['end'])}\n{s['text'].strip()}\n")
+    return "\n".join(blocks)
+
 def _safe_name(name):
     """Letters, digits, '_' and '-' stay; anything else becomes '_' ("intro clip" -> "intro_clip")."""
     return re.sub(r'[^\w\-]', '_', name)
@@ -83,7 +94,8 @@ async def vt_transcribe(params:TranscribeIn)->str:
     lines=[f"# Transcript: {vp.name}","",f"Duration: {_s2ts(dur)} | Resolution: {w}x{h} | Size: {sz:.1f}MB | Model: {params.model_size}","","---",""]
     for s in res["segments"]: lines.append(f"[{_s2ts(s['start'])} > {_s2ts(s['end'])}] {s['text'].strip()}"); lines.append("")
     md="\n".join(lines); mdp=vp.with_suffix(".md"); mdp.write_text(md,encoding="utf-8")
-    return json.dumps({"status":"ok","transcript_path":str(mdp),"duration":_s2ts(dur),"segments":len(res["segments"]),"transcript":md},ensure_ascii=False,indent=2)
+    srtp=vp.with_suffix(".srt"); srtp.write_text(_srt(res["segments"]),encoding="utf-8")
+    return json.dumps({"status":"ok","transcript_path":str(mdp),"srt_path":str(srtp),"duration":_s2ts(dur),"segments":len(res["segments"]),"transcript":md},ensure_ascii=False,indent=2)
 
 
 class RenameIn(BaseModel):
@@ -134,6 +146,32 @@ async def vt_cut_reel(params:CutIn)->str:
     except subprocess.TimeoutExpired: return json.dumps({"status":"error","msg":"Timeout >5min"})
     sz=op.stat().st_size/(1024*1024) if op.exists() else 0
     return json.dumps({"status":"ok","output":str(op),"start":params.start_time,"end":params.end_time,"duration":_s2ts(dur),"size_mb":round(sz,2)},ensure_ascii=False,indent=2)
+
+
+class SilenceIn(BaseModel):
+    model_config=ConfigDict(str_strip_whitespace=True,extra='forbid')
+    video_path:str=Field(...,description="Full path to the talking-head video")
+    output_name:Optional[str]=Field(default=None,description="Output name without extension. Default: <name>_tight")
+    preview:bool=Field(default=False,description="True: fast 720p file just to hear the rhythm before the real render")
+    speech_end:Optional[float]=Field(default=None,description="Seconds (audio time) where the last word ends; nothing after it is cut")
+    keep:float=Field(default=0.18,description="Seconds of pause kept in each gap")
+    keep_long:float=Field(default=0.30,description="Seconds kept in pauses of 0.6 s or more")
+
+@mcp.tool(name="vt_cut_silence")
+async def vt_cut_silence(params:SilenceIn)->str:
+    """Remove the silent gaps of a talking-head video, measured on the sound (not on transcript timestamps).
+    Writes the trimmed video and a .cuts.json map (original -> trimmed time) next to it."""
+    from video_tools_mcp import silence
+    vp=Path(params.video_path)
+    if not vp.exists(): return json.dumps({"status":"error","msg":"Not found"})
+    try:
+        plan=await asyncio.to_thread(silence.silence_map,str(vp),params.speech_end,keep=params.keep,keep_long=params.keep_long)
+        name=_safe_name(params.output_name) if params.output_name else f"{vp.stem}_{'preview' if params.preview else 'tight'}"
+        op=vp.parent/f"{name}.mp4"
+        await asyncio.to_thread(silence.render,plan,str(op),params.preview)
+    except Exception as e: return json.dumps({"status":"error","msg":str(e)[:500]})
+    mp=op.with_suffix(".cuts.json"); mp.write_text(json.dumps(plan,ensure_ascii=False,indent=1),encoding="utf-8")
+    return json.dumps({"status":"ok","output":str(op),"map":str(mp),"silences":plan["silences"],"removed_s":plan["removed"],"new_duration_s":plan["new_duration"]},ensure_ascii=False,indent=2)
 
 
 class InfoIn(BaseModel):
