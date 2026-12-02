@@ -1,5 +1,9 @@
 # Video Tools MCP
 
+[![tests](https://github.com/ZZtopBR/video-tools-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/ZZtopBR/video-tools-mcp/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
 An MCP server that gives Claude the ability to process videos: transcribe with Whisper, cut reels with FFmpeg, and manage video files.
 
 ## Tools
@@ -20,13 +24,15 @@ An MCP server that gives Claude the ability to process videos: transcribe with W
 
 ## Quick Start
 
+Nothing to clone. With [uv](https://docs.astral.sh/uv/) installed, Claude starts the server straight from GitHub (see the config below).
+
+Whisper is optional because it is large (it brings PyTorch). Cutting, info, list and rename work without it. To transcribe, use the `transcribe` extra:
+
 ```bash
-git clone https://github.com/ZZtopBR/video-tools-mcp.git
-cd video-tools-mcp
-python3 -m venv venv
-source venv/bin/activate    # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install "video-tools-mcp[transcribe] @ git+https://github.com/ZZtopBR/video-tools-mcp"
 ```
+
+Without transcription: `pip install git+https://github.com/ZZtopBR/video-tools-mcp`. Both give the `video-tools-mcp` command.
 
 ## Configuration
 
@@ -43,8 +49,8 @@ pip install -r requirements.txt
 {
   "mcpServers": {
     "video-tools": {
-      "command": "/path/to/venv/bin/python",
-      "args": ["/path/to/video-tools-mcp/src/server.py"],
+      "command": "uvx",
+      "args": ["--from", "video-tools-mcp[transcribe] @ git+https://github.com/ZZtopBR/video-tools-mcp", "video-tools-mcp"],
       "env": {
         "VT_VIDEOS_DIR": "/path/to/your/videos",
         "FFMPEG_PATH": "ffmpeg"
@@ -60,6 +66,19 @@ pip install -r requirements.txt
 2. **Analyze** — Claude reads the transcript, identifies key segments
 3. **Cut** — `vt_cut_reel` extracts each segment as a separate file
 4. **Organize** — `vt_rename` applies consistent naming conventions
+
+Older setups that run `python /path/to/video-tools-mcp/src/server.py` keep working.
+
+## Tests
+
+The tests make a 4-second video with FFmpeg, then check info, cut, list, rename and the transcript file (Whisper is faked):
+
+```bash
+pip install .
+python -m unittest discover -s tests -v
+```
+
+They run on every push in GitHub Actions.
 
 ## License
 

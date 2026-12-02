@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video-tools-mcp"
+version = "1.1.0"
+description = "MCP server for videos: Whisper transcripts, FFmpeg cuts, metadata and naming."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Luciano de Vasconcellos", email = "contact@t-forge.net" }]
+requires-python = ">=3.10"
+dependencies = ["mcp[cli]>=1.0.0,<2", "pydantic>=2.0.0"]
+keywords = ["mcp", "claude", "ffmpeg", "whisper", "video"]
+
+[project.optional-dependencies]
+transcribe = ["openai-whisper"]
+
+[project.scripts]
+video-tools-mcp = "video_tools_mcp.server:main"
+
+[project.urls]
+Homepage = "https://github.com/ZZtopBR/video-tools-mcp"
+
+[tool.setuptools.packages.find]
+where = ["src"]
